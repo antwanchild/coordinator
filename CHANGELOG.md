@@ -5,6 +5,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.25.11] - 2026-12-21
+
 ### Changed
 
 - Maintain curated release notes with each relevant pull request instead of generating entries from commit subjects.
