@@ -80,6 +80,27 @@ class WorkbookTests(unittest.TestCase):
             ["Officer B", "2", "1", "0B", "1S"],
         )
 
+    def test_overflow_people_are_preserved_only_in_source_data(self):
+        # Only the alphabetically last person covers the first room. They do
+        # not fit on the printed sheet and must not increase its worker count.
+        for is_pm, start, end, later, later_end in [
+            (False, "11:00", "11:30", "11:30", "12:00"),
+            (True, "14:00", "14:30", "14:30", "15:00"),
+        ]:
+            with self.subTest(is_pm=is_pm):
+                people = [
+                    make_person(f"Person {i:02}", [{"start": later, "end": later_end}])
+                    for i in range(18)
+                ] + [make_person("Zoe", [{"start": start, "end": end}])]
+                with temporary_workbook_template():
+                    result = load_workbook(build_xlsx(people[::-1], {start: {"b": "2", "s": "1"}}))
+                self.addCleanup(result.close)
+                sheet = result["PM" if is_pm else "AM"]
+                self.assertEqual(sheet["C24"].value, "Person 17")
+                self.assertEqual(sheet["D26"].value, 1)
+                self.assertEqual((sheet["H3"].value, sheet["N3"].value), ("0B", "1S"))
+                self.assertEqual(result["Source Data"]["A19"].value, f"Zoe, {start}, {end}")
+
     def test_shipped_template_exports_schedule_and_preserves_layout(self):
         result = load_workbook(
             build_xlsx(

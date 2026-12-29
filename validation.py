@@ -101,24 +101,30 @@ def validate_room_data(room_data: object) -> tuple[dict[str, RoomData] | None, s
         if not isinstance(off, str):
             return None, f'room_data["{room_time}"].off must be a string'
 
+        normalized_counts = {}
         for field_name, field_value in (("b", b_value), ("s", s_value)):
+            error = f'room_data["{room_time}"].{field_name} must be a non-negative integer or empty'
             if field_value in ("", None):
+                normalized_counts[field_name] = ""
                 continue
             if isinstance(field_value, bool) or not isinstance(field_value, (int, str)):
-                return (
-                    None,
-                    f'room_data["{room_time}"].{field_name} must be a non-negative integer or empty',
-                )
-            if not str(field_value).isdigit():
-                return (
-                    None,
-                    f'room_data["{room_time}"].{field_name} must be a non-negative integer or empty',
-                )
+                return None, error
+            try:
+                text = str(field_value)
+                if not text.isdecimal():
+                    return None, error
+                count = int(text)
+                # Recommendations divide counts by veil totals, so they must also
+                # fit Python's floating-point arithmetic.
+                float(count)
+                normalized_counts[field_name] = str(count)
+            except (ValueError, OverflowError):
+                return None, error
 
         validated_room_data[room_time] = {
             "off": off.strip(),
-            "b": "" if b_value in ("", None) else str(int(str(b_value))),
-            "s": "" if s_value in ("", None) else str(int(str(s_value))),
+            "b": normalized_counts["b"],
+            "s": normalized_counts["s"],
         }
 
     return validated_room_data, None

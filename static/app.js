@@ -13,6 +13,9 @@
   let currentInputTab = 'paste';
   let currentAccent = localStorage.getItem('accent') || 'lime';
   let currentPreviewUrl = null;
+  let previewRequestId = 0;
+  let previewController = null;
+  let hasRequestedPreview = false;
   let toastTimeoutId = null;
   let commitChipResetTimeoutId = null;
   let lastBuiltText = 'Not built yet';
@@ -332,17 +335,18 @@
   }
 
   function maybeRefresh() {
-    if (autoRefresh && document.getElementById('previewArea').className !== 'preview-empty') build();
+    if (autoRefresh && hasRequestedPreview) build();
   }
 
   function selectSheet(pm) {
+    cancelPreviewRequest();
     isPM = pm;
     ['AM', 'PM'].forEach(x =>
       document.getElementById('tab-sheet-' + x).classList.toggle('active', pm ? (x === 'PM') : (x === 'AM'))
     );
     renderHeaderStatus();
     saveDraft();
-    if (document.getElementById('previewArea').className !== 'preview-empty') build();
+    if (hasRequestedPreview) build();
   }
 
   function toMinutes(timeStr) {
@@ -395,7 +399,17 @@
     return people.length > 0 || Object.values(roomData).some(r => r.off || r.b || r.s);
   }
 
+  function cancelPreviewRequest() {
+    previewRequestId++;
+    if (previewController) previewController.abort();
+    previewController = null;
+    document.getElementById('spinner').className = 'spinner';
+    document.getElementById('previewArea').classList.remove('preview-hidden');
+  }
+
   function resetPreview(message) {
+    hasRequestedPreview = false;
+    cancelPreviewRequest();
     releasePreviewUrl();
     const previewArea = document.getElementById('previewArea');
     previewArea.classList.remove('preview-hidden');
@@ -504,7 +518,9 @@
     if (!rawInput) { toast('Enter a name'); return; }
 
     if (rawInput.includes(',')) {
-      const { imported, skipped } = parseData(rawInput);
+      const parsed = parseData(rawInput);
+      const { imported, skipped } = parsed;
+      if (imported) applyParsedData(parsed, false);
       document.getElementById('nameInput').value = '';
       showSkippedWarning('skipped-csv', skipped);
       if (imported) toast(`Added ${imported} ${imported === 1 ? 'person' : 'people'}`);
@@ -530,6 +546,7 @@
   }
 
   function renderNameList() {
+    cancelPreviewRequest();
     const container = document.getElementById('nameList');
     const countEl   = document.getElementById('peopleCount');
     const amCount   = countOnSheet(false);
@@ -697,53 +714,57 @@
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async e => {
-      if (hasImportedData()) {
-        const confirmed = await askForConfirmation('This will replace all existing names and room data. Continue?', 'Replace data');
-        if (!confirmed) {
-          input.value = '';
-          return;
-        }
-        people = [];
-        resetRoomData();
-      }
       const text = e.target && typeof e.target.result === 'string' ? e.target.result : '';
-      const { imported, skipped } = parseData(text);
-      showSkippedWarning('skipped-csv', skipped);
-      setInlineStatus(
-        skipped.length
-          ? `Imported ${imported} line(s). ${skipped.length} line(s) were skipped.`
-          : `Imported ${imported} line(s) from CSV.`,
-        skipped.length ? 'info' : 'success'
-      );
-      toast(`CSV imported - ${imported} added`);
-      maybeRefresh();
+      await importReplacement(text, 'skipped-csv', 'CSV');
       input.value = '';
     };
     reader.readAsText(file);
   }
 
   async function importPaste() {
-    const text = document.getElementById('pasteInput').value;
-    if (!text.trim()) return;
+    const input = document.getElementById('pasteInput');
+    if (!input.value.trim()) return;
+    if (await importReplacement(input.value, 'skipped-paste', 'pasted data')) input.value = '';
+  }
 
+  async function importReplacement(text, warningId, source) {
+    const parsed = parseData(text);
+    const { imported, skipped } = parsed;
+    showSkippedWarning(warningId, skipped);
+    if (!imported) {
+      setInlineStatus('No valid lines found. Current names, room data, and saved draft were kept.', 'error');
+      toast('Nothing imported');
+      return false;
+    }
     if (hasImportedData()) {
       const confirmed = await askForConfirmation('This will replace all existing names and room data. Continue?', 'Replace data');
-      if (!confirmed) return;
-      people = [];
-      resetRoomData();
+      if (!confirmed) return false;
     }
-
-    const { imported, skipped } = parseData(text);
-    document.getElementById('pasteInput').value = '';
-    showSkippedWarning('skipped-paste', skipped);
+    applyParsedData(parsed);
     setInlineStatus(
       skipped.length
-        ? `Imported ${imported} line(s). ${skipped.length} pasted line(s) were skipped.`
-        : `Imported ${imported} line(s) from pasted data.`,
+        ? `Imported ${imported} line(s). ${skipped.length} line(s) were skipped.`
+        : `Imported ${imported} line(s) from ${source}.`,
       skipped.length ? 'info' : 'success'
     );
     toast(`Imported - ${imported} added`);
     maybeRefresh();
+    return true;
+  }
+
+  function applyParsedData(parsed, replace = true) {
+    if (replace) {
+      people = [];
+      resetRoomData();
+    }
+    for (const person of parsed.people) {
+      const existing = people.find(p => p.name.toLowerCase() === person.name.toLowerCase());
+      if (existing) existing.ranges.push(...person.ranges);
+      else people.push(person);
+    }
+    Object.assign(roomData, parsed.roomData);
+    people.sort((a, b) => a.name.localeCompare(b.name));
+    renderNameList();
   }
 
   function showSkippedWarning(elementId, skippedLines) {
@@ -759,6 +780,8 @@
   }
 
   function parseData(text) {
+    const parsedPeople = [];
+    const parsedRoomData = {};
     let imported = 0;
     const skipped = [];
 
@@ -768,7 +791,11 @@
 
       const normalizedFirst = normalizeTime(parts[0]);
       if (ROOM_TIMES.includes(normalizedFirst)) {
-        roomData[normalizedFirst] = {
+        if ([parts[2], parts[3]].some(value => value && (!/^\d+$/.test(value) || !Number.isFinite(Number(value))))) {
+          skipped.push(line);
+          return;
+        }
+        parsedRoomData[normalizedFirst] = {
           off: normalizedFirst === '11:00' ? '' : (parts[1] || ''),
           b:   parts[2] || '',
           s:   parts[3] || '',
@@ -777,7 +804,7 @@
         return;
       }
 
-      if (parts.length < 3) { skipped.push(line); return; }
+      if (!parts[0] || parts.length < 3) { skipped.push(line); return; }
 
       const ranges = [];
       for (let i = 1; i + 1 < parts.length; i += 2) {
@@ -793,18 +820,16 @@
 
       if (!ranges.length) { skipped.push(line); return; }
 
-      const existing = people.find(x => x.name.toLowerCase() === parts[0].toLowerCase());
+      const existing = parsedPeople.find(x => x.name.toLowerCase() === parts[0].toLowerCase());
       if (existing) {
         existing.ranges.push(...ranges);
       } else {
-        people.push({ name: parts[0], ranges });
+        parsedPeople.push({ name: parts[0], ranges });
       }
       imported++;
     });
 
-    people.sort((a, b) => a.name.localeCompare(b.name));
-    renderNameList();
-    return { imported, skipped };
+    return { imported, skipped, people: parsedPeople, roomData: parsedRoomData };
   }
 
   async function getErrorMessage(response, fallbackMessage) {
@@ -818,6 +843,10 @@
   }
 
   async function build() {
+    cancelPreviewRequest();
+    const requestId = previewRequestId;
+    const requestIsPM = isPM;
+    const requestPeople = people.map(person => ({ ...person, ranges: person.ranges.map(range => ({ ...range })) }));
     const spinner     = document.getElementById('spinner');
     const previewArea = document.getElementById('previewArea');
 
@@ -836,6 +865,8 @@
       return;
     }
 
+    hasRequestedPreview = true;
+    previewController = new AbortController();
     spinner.className = 'spinner show';
     previewArea.classList.add('preview-hidden');
 
@@ -843,18 +874,21 @@
       const res = await fetch('/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ people, is_pm: isPM, room_data: roomData })
+        body: JSON.stringify({ people: requestPeople, is_pm: requestIsPM, room_data: roomData }),
+        signal: previewController.signal
       });
       if (!res.ok) throw new Error(await getErrorMessage(res, 'Preview generation failed'));
       const blob = await res.blob();
+      if (requestId !== previewRequestId) return;
+      previewController = null;
       releasePreviewUrl();
       currentPreviewUrl = URL.createObjectURL(blob);
       spinner.className = 'spinner';
       previewArea.classList.remove('preview-hidden');
       previewArea.className = 'preview-wrap';
       previewArea.innerHTML = `<img src="${currentPreviewUrl}" alt="Schedule Preview">`;
-      const sheetPeople = people.filter(p => {
-        const domainTimes = isPM ? PM_TIMES : AM_TIMES;
+      const sheetPeople = requestPeople.filter(p => {
+        const domainTimes = requestIsPM ? PM_TIMES : AM_TIMES;
         const domainStart = toMinutes(domainTimes[0]);
         const domainEnd   = toMinutes(domainTimes[domainTimes.length - 1]) + 30;
         return p.ranges.some(r => toMinutes(r.start) < domainEnd && toMinutes(r.end) > domainStart);
@@ -869,6 +903,8 @@
         toast('Built!');
       }
     } catch (e) {
+      if (requestId !== previewRequestId || e.name === 'AbortError') return;
+      previewController = null;
       spinner.className = 'spinner';
       previewArea.classList.remove('preview-hidden');
       if (previewArea.className !== 'preview-wrap') {

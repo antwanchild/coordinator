@@ -19,7 +19,7 @@ from constants import (
     points_to_pixels,
 )
 from room_utils import get_room_header_state
-from time_utils import person_on_sheet, room_coverage_by_person
+from time_utils import displayed_people_on_sheet, room_coverage_by_person
 
 # ── Colour helper ─────────────────────────────────────────────────────────────
 
@@ -41,8 +41,7 @@ def render_preview(people, is_pm, room_data=None):
     if room_data is None:
         room_data = {}
     rooms = PM_ROOMS if is_pm else AM_ROOMS
-    visible_people = [person for person in people if person_on_sheet(person, is_pm)]
-    sorted_people = sorted(visible_people, key=lambda person: person["name"])
+    sorted_people = displayed_people_on_sheet(people, is_pm)
     availability, room_counts = room_coverage_by_person(
         sorted_people, [room["time"] for room in rooms]
     )

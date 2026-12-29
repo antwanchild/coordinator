@@ -1,4 +1,4 @@
-from constants import AM_SHEET_TIMES, PM_SHEET_TIMES
+from constants import AM_SHEET_TIMES, PM_SHEET_TIMES, ROWS
 
 
 def to_minutes(time_str):
@@ -29,6 +29,14 @@ def person_on_sheet(person, is_pm, am_sheet_times=AM_SHEET_TIMES, pm_sheet_times
         and to_minutes(time_range["end"]) > domain_start
         for time_range in person["ranges"]
     )
+
+
+def displayed_people_on_sheet(people, is_pm):
+    """Return the sorted people who fit in the sheet, reserving the Off row."""
+    return sorted(
+        (person for person in people if person_on_sheet(person, is_pm)),
+        key=lambda person: person["name"],
+    )[: ROWS - 1]
 
 
 def count_brothers_in_room(sorted_people, room_time):
