@@ -5,6 +5,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.25.12] - 2026-12-29
+
 ### Fixed
 
 - Keep the latest requested schedule preview when builds overlap, sheets change, or data is cleared.
