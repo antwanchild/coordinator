@@ -12,6 +12,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Report invalid or excessively large patron counts as validation errors instead of server errors.
 - Preserve the current schedule and saved draft when a replacement paste or CSV import contains no valid lines.
 
+## [1.25.11] - 2026-12-21
+
 ### Changed
 
 - Maintain curated release notes with each relevant pull request instead of generating entries from commit subjects.
