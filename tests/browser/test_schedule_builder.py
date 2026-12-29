@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import threading
 import unittest
@@ -109,9 +110,100 @@ class ScheduleBuilderBrowserTests(unittest.TestCase):
         self.page.locator("#tab-paste").click()
         self.page.locator("#pasteInput").fill("invalid row")
         self.page.locator("#importPasteBtn").click()
-        self.page.locator("#confirmCancelBtn").click()
+        self.assertFalse(
+            self.page.locator("#confirmModal").evaluate(
+                "element => element.classList.contains('show')"
+            )
+        )
         self.page.locator("#tab-manual").click()
         self.assertEqual(self.page.locator(".name-entry-range").count(), 2)
+
+    def test_invalid_replacement_imports_preserve_current_data_and_draft(self):
+        self.import_people("Alex, 11:00, 11:30\n11:30, Officer B, 2, 1")
+        for source in ("paste", "csv"):
+            with self.subTest(source=source):
+                self.page.locator(f"#tab-{source}").click()
+                before = self.page.evaluate("localStorage.getItem('v-coordinator-draft-v1')")
+                self.assertIsNotNone(before)
+                draft = json.loads(before)
+                self.assertEqual(draft["people"][0]["name"], "Alex")
+                self.assertEqual(
+                    draft["room_data"]["11:30"], {"off": "Officer B", "b": "2", "s": "1"}
+                )
+                if source == "paste":
+                    self.page.locator("#pasteInput").fill(
+                        "invalid row\n, 11:00, 11:30\n11:30, Officer C, nope, 2"
+                    )
+                    self.page.locator("#importPasteBtn").click()
+                else:
+                    self.page.locator("#csvInput").set_input_files(
+                        {
+                            "name": "invalid.csv",
+                            "mimeType": "text/csv",
+                            "buffer": b"invalid row\n, 11:00, 11:30",
+                        }
+                    )
+                self.page.wait_for_function(
+                    "() => document.querySelector('#inlineStatus').textContent.startsWith('No valid lines')"
+                )
+                self.assertEqual(
+                    self.page.evaluate("localStorage.getItem('v-coordinator-draft-v1')"), before
+                )
+                self.assertIn("Alex", self.page.locator("#nameList").inner_text())
+                self.assertFalse(
+                    self.page.locator("#confirmModal").evaluate(
+                        "element => element.classList.contains('show')"
+                    )
+                )
+
+    def mock_pending_previews(self):
+        # Deliberately ignore AbortSignal so late server responses exercise the
+        # request identity guard as well as cancellation.
+        self.page.evaluate("""() => {
+            window.pendingPreviews = [];
+            window.fetch = () => new Promise(resolve => pendingPreviews.push(resolve));
+            window.finishPreview = (index, fail = false) => pendingPreviews[index](
+                fail ? new Response(JSON.stringify({error: 'Old request failed'}),
+                    {status: 500, headers: {'content-type': 'application/json'}})
+                : new Response(new Blob(['preview'], {type: 'image/png'})));
+        }""")
+
+    def test_late_preview_cannot_overwrite_new_sheet_preview(self):
+        self.import_people("Alex, 11:00, 16:30")
+        self.mock_pending_previews()
+        self.page.locator("#buildBtn").click()
+        self.page.locator("#tab-sheet-PM").click()
+        self.page.wait_for_function("() => pendingPreviews.length === 2")
+        self.page.evaluate("finishPreview(1)")
+        self.page.wait_for_function(
+            "() => document.querySelector('#inlineStatus').textContent.startsWith('Built PM')"
+        )
+        preview_url = self.page.locator("#previewArea img").get_attribute("src")
+        self.page.evaluate("finishPreview(0)")
+        self.page.evaluate("() => new Promise(resolve => setTimeout(resolve, 50))")
+        self.assertEqual(self.page.locator("#previewArea img").get_attribute("src"), preview_url)
+        self.assertIn("Built PM", self.page.locator("#inlineStatus").inner_text())
+
+    def test_late_preview_error_cannot_override_new_preview_or_cleared_data(self):
+        self.import_people()
+        self.mock_pending_previews()
+        self.page.locator("#buildBtn").click()
+        self.page.locator("#buildBtn").click()
+        self.page.evaluate("finishPreview(1)")
+        self.page.wait_for_function(
+            "() => document.querySelector('#inlineStatus').textContent.startsWith('Built AM')"
+        )
+        self.page.evaluate("finishPreview(0, true)")
+        self.page.evaluate("() => new Promise(resolve => setTimeout(resolve, 50))")
+        self.assertIn("Built AM", self.page.locator("#inlineStatus").inner_text())
+        self.page.locator("#buildBtn").click()
+        self.page.locator("#clearNamesBtn").click()
+        self.page.locator("#confirmAcceptBtn").click()
+        self.page.evaluate("finishPreview(2)")
+        self.page.evaluate("() => new Promise(resolve => setTimeout(resolve, 50))")
+        self.assertEqual(self.page.locator("#previewArea img").count(), 0)
+        self.assertNotIn("show", self.page.locator("#spinner").get_attribute("class") or "")
+        self.assertIn("Cleared all names", self.page.locator("#inlineStatus").inner_text())
 
     def test_csv_import_reports_invalid_rows(self):
         self.page.goto(self.base_url, wait_until="domcontentloaded")

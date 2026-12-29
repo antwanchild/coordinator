@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the latest requested schedule preview when builds overlap, sheets change, or data is cleared.
+- Base worker totals and veil recommendations on the 18 people displayed per sheet, while preserving all imported people in Source Data.
+- Report invalid or excessively large patron counts as validation errors instead of server errors.
+- Preserve the current schedule and saved draft when a replacement paste or CSV import contains no valid lines.
+
 ### Changed
 
 - Maintain curated release notes with each relevant pull request instead of generating entries from commit subjects.

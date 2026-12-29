@@ -129,6 +129,16 @@ class ValidationTests(unittest.TestCase):
                         error, f'room_data["11:00"].{field} must be a non-negative integer or empty'
                     )
 
+    def test_room_counts_reject_unconvertible_and_excessive_digits(self):
+        for field in ("b", "s"):
+            for value in ("²", "9" * 5000, "9" * 400):
+                with self.subTest(field=field, length=len(value)):
+                    rooms, error = validation.validate_room_data({"11:00": {field: value}})
+                    self.assertIsNone(rooms)
+                    self.assertEqual(
+                        error, f'room_data["11:00"].{field} must be a non-negative integer or empty'
+                    )
+
     def test_room_counts_normalize_zero_empty_and_leading_zeros(self):
         for value, expected in [(0, "0"), ("0002", "2"), (None, ""), ("", "")]:
             with self.subTest(value=value):

@@ -10,7 +10,7 @@ from constants import APP_VERSION, APP_COMMIT_SHA, APP_COMMIT_SHORT, AM_ROOMS, P
 from schedule import build_xlsx
 from renderer import render_preview
 from logging_utils import LOG_DIR, LOG_LEVEL, logger
-from time_utils import person_on_sheet, room_coverage_by_person
+from time_utils import displayed_people_on_sheet, room_coverage_by_person
 from validation import validate_request_payload
 
 app = Flask(__name__)
@@ -133,11 +133,10 @@ def preview():
     try:
         image_buffer = render_preview(people, is_pm, room_data)
         rooms = PM_ROOMS if is_pm else AM_ROOMS
-        visible = [p for p in people if person_on_sheet(p, is_pm)]
-        sorted_people = sorted(visible, key=lambda p: p["name"])
+        sorted_people = displayed_people_on_sheet(people, is_pm)
         _, brothers = room_coverage_by_person(sorted_people, [room["time"] for room in rooms])
         logger.info(
-            f"Preview generated | sheet={sheet_name}, people={len(visible)}, brothers={brothers}"
+            f"Preview generated | sheet={sheet_name}, people={len(sorted_people)}, brothers={brothers}"
         )
         return send_file(image_buffer, mimetype="image/png")
     except FileNotFoundError as e:
@@ -161,12 +160,8 @@ def export():
 
     try:
         xlsx_buffer = build_xlsx(people, room_data)
-        am_visible = sorted(
-            [p for p in people if person_on_sheet(p, False)], key=lambda p: p["name"]
-        )
-        pm_visible = sorted(
-            [p for p in people if person_on_sheet(p, True)], key=lambda p: p["name"]
-        )
+        am_visible = displayed_people_on_sheet(people, False)
+        pm_visible = displayed_people_on_sheet(people, True)
         _, am_brothers = room_coverage_by_person(am_visible, [room["time"] for room in AM_ROOMS])
         _, pm_brothers = room_coverage_by_person(pm_visible, [room["time"] for room in PM_ROOMS])
         logger.info(

@@ -40,6 +40,24 @@ class RendererTests(unittest.TestCase):
         self.addCleanup(pm_image.close)
         self.assertEqual(am_image.size, pm_image.size)
 
+    def test_overflow_people_do_not_change_preview_counts_or_recommendations(self):
+        for is_pm, start, end, later, later_end in [
+            (False, "11:00", "11:30", "11:30", "12:00"),
+            (True, "14:00", "14:30", "14:30", "15:00"),
+        ]:
+            with self.subTest(is_pm=is_pm):
+                people = [
+                    {"name": f"Person {i:02}", "ranges": [{"start": later, "end": later_end}]}
+                    for i in range(18)
+                ]
+                overflow = {"name": "Zoe", "ranges": [{"start": start, "end": end}]}
+                room_data = {start: {"b": "2", "s": "1"}}
+                with (
+                    Image.open(render_preview(people, is_pm, room_data)) as expected,
+                    Image.open(render_preview([overflow] + people, is_pm, room_data)) as actual,
+                ):
+                    self.assertIsNone(ImageChops.difference(expected, actual).getbbox())
+
     def test_rendered_content_and_availability_change_in_expected_regions(self):
         def region(image, col, row, colspan=1):
             x = sum(COL_PX[c] for c in range(1, col))
