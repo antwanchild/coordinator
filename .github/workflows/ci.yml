@@ -27,6 +27,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Validate changelog fragments
+        run: python scripts/promote_changelog.py --validate
+
       - name: Verify application imports
         run: python -c "import app"
 

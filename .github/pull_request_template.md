@@ -14,7 +14,7 @@
 
 ## Changelog
 
-- [ ] Added a user-facing entry under `CHANGELOG.md` → `Unreleased`, or explained below why none is needed
+- [ ] Added a user-facing entry as a fragment in `changelog.d/`, or explained below why none is needed
 
 <!-- Use Added, Changed, Fixed, Removed, Security, or Docs. Internal-only changes may omit an entry. -->
 

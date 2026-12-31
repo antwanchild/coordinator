@@ -138,7 +138,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           echo "$NEW_VERSION" > VERSION
-          git add VERSION CHANGELOG.md
+          git add VERSION CHANGELOG.md changelog.d/
           git commit -m "chore: bump version to $NEW_VERSION [skip ci]" || {
             echo "ERROR: Failed to commit VERSION and CHANGELOG" >&2
             exit 1
