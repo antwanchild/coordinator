@@ -162,7 +162,7 @@ pre-commit run --all-files
 
 ## 🔖 Versioning
 
-Versions are bumped automatically from Conventional Commit messages. Release notes are written with relevant pull requests under `Unreleased` in [CHANGELOG.md](CHANGELOG.md), then moved into a dated release section when the version changes. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full convention. Quick reference:
+Versions are bumped automatically from Conventional Commit messages. Release notes are written with relevant pull requests as fragments in `changelog.d/`, then collected into a dated section in [CHANGELOG.md](CHANGELOG.md) when the version changes. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full convention. Quick reference:
 
 | Commit prefix | Version bump |
 |---|---|

@@ -14,6 +14,7 @@ For local checks:
 
 ```bash
 pre-commit run --all-files
+python scripts/promote_changelog.py --validate
 python -c "import app"
 
 python -m unittest discover -s tests -t .
@@ -74,10 +75,24 @@ git commit -m "just tweaking some stuff"
 
 ## Changelog entries
 
-For user-facing changes, add a concise bullet under `## [Unreleased]` in
-`CHANGELOG.md` in the same PR. Use `Added`, `Changed`, `Fixed`, `Removed`,
-`Security`, or `Docs` headings as needed; omit empty headings. Explain the
-observable behavior and its benefit or impact, including migration steps for
+For user-facing changes, add a Markdown fragment in `changelog.d/` in the same
+PR instead of editing `CHANGELOG.md`. Use a unique descriptive filename such as
+`fix-csv-import.md` (a PR number is optional). Use `Added`, `Changed`, `Fixed`,
+`Removed`, `Security`, or `Docs` headings as needed; omit empty headings:
+
+```markdown
+### Fixed
+
+- Preserve the current schedule when an imported CSV contains no valid rows.
+```
+
+Each entry must be a non-empty, single-line `- ` bullet under a `### Category`
+heading. Multiple categories and bullets are allowed; duplicate headings, other
+prose, nested directories, symlinks, and non-Markdown files are rejected.
+`changelog.d/README.md` is reserved for documentation. Run
+`python scripts/promote_changelog.py --validate` locally; CI runs it too.
+
+Explain the observable behavior and its benefit or impact, including migration steps for
 breaking changes. Link related issues or PRs when useful.
 
 Internal refactors, CI maintenance, and contributor-only documentation can omit
@@ -86,16 +101,19 @@ version bumps, not changelog categories or text.
 
 Do not rewrite published history or manually change `VERSION`, release headings,
 or release dates. When a version bump occurs, the workflow moves all accumulated
-notes into that release and resets `Unreleased`. Changes without a version bump
-leave their notes pending for the next release. If there are no notes at release
+fragments and existing `Unreleased` notes into that release, removes consumed
+fragments, and resets `Unreleased`. Changes without a version bump leave their
+fragments pending for the next release. Existing `Unreleased` entries remain
+supported; direct edits are appropriate when correcting those entries, while
+new entries belong in fragments. If there are no notes at release
 time, the release section records that there are no user-facing changes.
 
 ## ⚙️ What happens on push
 
 1. Workflow reads your commit message range and bumps `VERSION` if applicable
-2. When the version changes, promotes `Unreleased` notes in `CHANGELOG.md` into a
+2. When the version changes, collects fragments and `Unreleased` notes in `CHANGELOG.md` into a
    dated release section and leaves a fresh `Unreleased` section
-3. Commits `VERSION` and `CHANGELOG.md` back to `main` with `[skip ci]`
+3. Commits `VERSION`, `CHANGELOG.md`, and fragment deletions back to `main` with `[skip ci]`
 4. Creates a git tag (e.g. `v1.0.1`)
 5. Builds and pushes Docker image to `ghcr.io` tagged as `1.0.1`, `1.0.1-build0`, `latest`, and the short SHA
 6. Sends a Discord release notice with the semantic version, build number, and combined version footer

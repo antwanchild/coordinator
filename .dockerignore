@@ -9,6 +9,7 @@
 README.md
 CONTRIBUTING.md
 CHANGELOG.md
+changelog.d/
 
 # Project config / tooling
 cliff.toml
